@@ -1,50 +1,44 @@
-// server.js
 const express = require('express');
-const http = require('http');
-const socketIo = require('socket.io');
 const mongoose = require('mongoose');
-const dotenv = require('dotenv');
 const cors = require('cors');
+const http = require('http');
+const { Server } = require("socket.io");
+require('dotenv').config();
 
-dotenv.config();
+const pollRoutes = require('./routes/pollRoutes');
 
 const app = express();
 const server = http.createServer(app);
-// Thiết lập Socket.IO để cho phép kết nối từ mọi nguồn gốc (*)
-const io = socketIo(server, {
-    cors: {
-        origin: "*",
-        methods: ["GET", "POST"]
-    }
+
+// --- Cấu hình CORS (Quan trọng) ---
+app.use(cors()); 
+app.use(express.json());
+
+const io = new Server(server, {
+  cors: {
+    origin: "*", // Chấp nhận mọi kết nối
+    methods: ["GET", "POST"]
+  }
 });
 
-// Kết nối DB và Middleware
-const connectDB = require('./config/db');
-connectDB();
-
-app.use(cors());
-app.use(express.json()); // Cho phép Express đọc body JSON
-
-// Gán đối tượng io cho request để có thể phát sự kiện từ controller
-app.use((req, res, next) => {
-    req.io = io;
-    next();
-});
+// Kết nối Database
+mongoose.connect(process.env.MONGO_URI, {
+  useNewUrlParser: true,
+  useUnifiedTopology: true,
+})
+.then(() => console.log('MongoDB Connected'))
+.catch(err => console.log(err));
 
 // Routes
-const pollRoutes = require('./routes/pollRoutes');
 app.use('/api/polls', pollRoutes);
 
-// Socket.IO Connection Logic
+// Socket.io
 io.on('connection', (socket) => {
-    console.log('Người dùng mới đã kết nối qua Socket.IO:', socket.id);
-
-    // Lắng nghe sự kiện ngắt kết nối
-    socket.on('disconnect', () => {
-        console.log('Người dùng đã ngắt kết nối:', socket.id);
-    });
+  console.log('New client connected: ' + socket.id);
+  socket.on('vote-update', (updatedPoll) => {
+    io.emit('poll-updated', updatedPoll);
+  });
 });
 
-// Khởi động Server
 const PORT = process.env.PORT || 5000;
-server.listen(PORT, () => console.log(`Máy chủ đang chạy trên cổng ${PORT}`));
+server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
